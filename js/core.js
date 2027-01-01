@@ -10,11 +10,11 @@ HS.prices = function (sym) {
   }
   if (HS.store[sym]) return Promise.resolve(ready());
   return new Promise(function (ok, fail) {
-    if (HS.waiting[sym]) { HS.waiting[sym].push(function () { ok(ready()); }); return; }
-    HS.waiting[sym] = [function () { ok(ready()); }];
+    if (HS.waiting[sym]) { HS.waiting[sym].push(function () { ok(ready()); }); HS.waiting[sym].fails.push(fail); return; }
+    HS.waiting[sym] = [function () { ok(ready()); }]; HS.waiting[sym].fails = [fail];
     const el = document.createElement("script");
     el.src = "data/px/" + encodeURIComponent(sym.replace("&", "_")) + ".js";
-    el.onerror = function () { delete HS.waiting[sym]; fail(new Error("Could not load prices for " + sym)); };
+    el.onerror = function () { const w = HS.waiting[sym].fails; delete HS.waiting[sym]; w.forEach(function (f) { f(new Error("Could not load prices for " + sym)); }); };
     document.head.append(el);
   });
 };
@@ -34,13 +34,13 @@ HS.charges = function (value, side) {
   return broker + stt + exch + sebi + stamp + dp + .18 * (broker + exch + sebi + dp);
 };
 HS.sharesFor = function (cash, price) {
-  let n = Math.floor(cash / price);
+  let n = Math.max(0, Math.floor(cash / price));
   while (n > 0 && n * price + HS.charges(n * price, "BUY") > cash) n--;
   return n;
 };
 
 /* ---------- indicators ---------- */
-HS.sma = function (c, n) { const out = new Array(c.length).fill(null); let s = 0; for (let i = 0; i < c.length; i++) { s += c[i]; if (i >= n) s -= c[i - n]; if (i >= n - 1) out[i] = s / n; } return out; };
+HS.sma = function (c, n) { const out = new Array(c.length).fill(null); let s = 0; for (let i = 0; i < c.length; i++) { s += c[i]; if (i >= n) s -= c[i - n]; if (i >= n - 1) out[i] = Math.round(s / n * 1e8) / 1e8; /* rounding stops tiny errors from flipping a tie */ } return out; };
 HS.rsi = function (c, n) {
   const out = new Array(c.length).fill(null); let g = 0, l = 0;
   for (let i = 1; i < c.length; i++) {
@@ -88,7 +88,7 @@ HS.test = function (d, opt) {
     if (!hold && sig[i] != null) { want = sig[i]; if (!want) locked = false; }
   }
   function entry_i() { return entry ? entry.i : -1; }
-  if (qty) { const px = d.c[N - 1], v = qty * px; trades.push({ i0: entry.i, i1: N - 1, p0: entry.px, p1: px, q: qty, pl: v - entry.cost, r: v / entry.cost - 1, why: "open", open: true }); }
+  if (qty) { const px = d.c[N - 1], v = qty * px; trades.push(Object.assign({}, { i0: entry.i, i1: N - 1, p0: entry.px, p1: px, q: qty, pl: v - entry.cost, r: v / entry.cost - 1, why: "open", open: true })); }
   const done = trades.filter(function (t) { return !t.open; }), win = done.filter(function (t) { return t.pl > 0; }), sum = function (a) { return a.reduce(function (s, t) { return s + t.pl; }, 0); };
   const lose = -sum(done.filter(function (t) { return t.pl <= 0; })), years = (d.ms[N - 1] - d.ms[start]) / 864e5 / 365.25, end = eq[eq.length - 1];
   return { eq: eq, trades: trades, end: end, total: end / opt.cash - 1, yearly: years > 0 ? Math.pow(end / opt.cash, 1 / years) - 1 : 0, years: years, dd: dd, charges: paid, closed: done.length,
